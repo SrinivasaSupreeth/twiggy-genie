@@ -103,6 +103,7 @@ class Confirmation(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     items: Mapped[list[dict]] = mapped_column(JSONB)  # the exact cart the user saw
     total: Mapped[int]
+    asked_twice: Mapped[bool] = mapped_column(default=False)  # needed for big orders
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

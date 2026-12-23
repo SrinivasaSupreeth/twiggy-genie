@@ -5,7 +5,7 @@ Run from the backend folder:  python -m app.seed
 import json
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from .database import Base, SessionLocal, engine
@@ -26,6 +26,11 @@ def load(session, model, filename):
 def main():
     Base.metadata.create_all(engine)
     with SessionLocal.begin() as session:  # all or nothing
+        # create_all makes missing tables, but it does not add a new column to an old table
+        session.execute(text(
+            "ALTER TABLE confirmations "
+            "ADD COLUMN IF NOT EXISTS asked_twice BOOLEAN NOT NULL DEFAULT false"
+        ))
         load(session, Restaurant, "restaurants.json")
         load(session, Dish, "dishes.json")
     with SessionLocal() as session:

@@ -13,6 +13,9 @@ CITIES = {
     "Chennai": (13.0689, 80.2747),
 }
 
+# The only allergens the dataset labels. We cannot check any others.
+KNOWN_ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
+
 # Different words people use -> the labels in our dataset.
 ALLERGEN_WORDS = {
     "peanuts": ["peanut"],

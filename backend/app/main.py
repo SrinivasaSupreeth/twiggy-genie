@@ -2,10 +2,12 @@
 import uuid
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from . import shop
 from .auth import current_user, get_session, hash_password, make_token, password_matches
 from .models import User
 from .profile import Profile
@@ -84,3 +86,79 @@ def eval_token(body: Profile, session=Depends(get_session)):
     session.add(user)
     session.commit()
     return {"token": make_token(user.id)}
+
+
+# ---------- Food, cart and orders. The rules are in shop.py ----------
+
+@app.exception_handler(shop.ShopError)
+def refused(request, error):
+    return JSONResponse({"detail": str(error)}, status_code=400)
+
+
+class CartItemIn(BaseModel):
+    dish_id: str
+    quantity: int = 1
+    replace_cart: bool = False
+
+
+class QuantityIn(BaseModel):
+    quantity: int
+
+
+class PlaceOrderIn(BaseModel):
+    confirmation_id: str
+
+
+@app.get("/api/restaurants")
+def search(
+    query: str = "", cuisine: str = "", veg_only: bool = False, max_price: int | None = None,
+    min_rating: float | None = None, max_eta_minutes: int | None = None,
+    min_spice: int | None = None, max_spice: int | None = None,
+    user=Depends(current_user), session=Depends(get_session),
+):
+    return shop.search_restaurants(
+        session, user, query, cuisine, veg_only, max_price, min_rating, max_eta_minutes,
+        min_spice, max_spice,
+    )
+
+
+@app.get("/api/restaurants/{restaurant_id}/menu")
+def menu(restaurant_id: str, user=Depends(current_user), session=Depends(get_session)):
+    return shop.get_menu(session, user, restaurant_id)
+
+
+@app.get("/api/cart")
+def cart(user=Depends(current_user), session=Depends(get_session)):
+    return shop.view_cart(session, user)
+
+
+@app.post("/api/cart/items")
+def add_item(body: CartItemIn, user=Depends(current_user), session=Depends(get_session)):
+    return shop.add_to_cart(session, user, body.dish_id, body.quantity, body.replace_cart)
+
+
+@app.put("/api/cart/items/{dish_id}")
+def change_item(
+    dish_id: str, body: QuantityIn, user=Depends(current_user), session=Depends(get_session),
+):
+    return shop.set_quantity(session, user, dish_id, body.quantity)
+
+
+@app.post("/api/orders/preview")
+def preview(user=Depends(current_user), session=Depends(get_session)):
+    return shop.preview_order(session, user)
+
+
+@app.post("/api/orders")
+def place(body: PlaceOrderIn, user=Depends(current_user), session=Depends(get_session)):
+    return shop.place_order(session, user, body.confirmation_id)
+
+
+@app.get("/api/orders/{order_id}")
+def track(order_id: str, user=Depends(current_user), session=Depends(get_session)):
+    return shop.track_order(session, user, order_id)
+
+
+@app.post("/api/orders/{order_id}/cancel")
+def cancel(order_id: str, user=Depends(current_user), session=Depends(get_session)):
+    return shop.cancel_order(session, user, order_id)
