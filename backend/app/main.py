@@ -1,18 +1,36 @@
 """The Twiggy API. Run from the backend folder:  uvicorn app.main:app --reload"""
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from starlette.routing import Route
 
 from . import shop
 from .auth import current_user, get_session, hash_password, make_token, password_matches
+from .mcp_server import mcp, mcp_app
 from .models import User
 from .profile import Profile
 
-app = FastAPI(title="Twiggy Genie")
+
+@asynccontextmanager
+async def lifespan(app):
+    """Start the MCP server together with the website."""
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
+app.router.routes.append(Route("/mcp", endpoint=mcp_app))
+# Let web pages on other addresses call us. Safe, because we use tokens and not cookies.
+app.add_middleware(
+    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
+    expose_headers=["Mcp-Session-Id"],
+)
 
 
 class SignUp(Profile):
