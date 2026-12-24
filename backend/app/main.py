@@ -5,7 +5,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -57,6 +57,7 @@ def show(user):
         "id": user.id, "email": user.email, "diet": user.diet, "allergens": user.allergens,
         "city": user.city, "address": user.address, "budget": user.budget,
         "language": user.language, "languages": languages_in(user.city),
+        "lat": user.lat, "lng": user.lng,  # the city centre, for the weather
     }
 
 
@@ -150,9 +151,13 @@ def search(
 
 
 @app.get("/api/suggestions")
-def suggestions(user=Depends(current_user), session=Depends(get_session)):
+def suggestions(
+    temperature: int | None = Query(None, ge=-20, le=60), raining: bool = False,
+    user=Depends(current_user), session=Depends(get_session),
+):
     """Dishes for this time of day and this weather."""
-    return moment.suggest(session, user)
+    weather = None if temperature is None else {"temperature": temperature, "raining": raining}
+    return moment.suggest(session, user, weather)
 
 
 @app.get("/api/restaurants/{restaurant_id}/menu")
@@ -199,8 +204,15 @@ def cancel(order_id: str, user=Depends(current_user), session=Depends(get_sessio
 
 # ---------- Genie chat ----------
 
+class Weather(BaseModel):
+    """Only two checked values, so nothing else can reach the AI this way."""
+    temperature: int = Field(ge=-20, le=60)
+    raining: bool
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
+    weather: Weather | None = None
 
 
 busy = set()  # users whose reply is still being written
@@ -222,10 +234,11 @@ async def chat(body: ChatIn, user=Depends(current_user), pass_=Depends(HTTPBeare
     if user.id in busy:
         raise HTTPException(409, "Genie is still answering your last message")
     busy.add(user.id)
+    weather = body.weather.model_dump() if body.weather else None
 
     async def events():
         try:
-            async for event in genie.reply(user.id, pass_.credentials, body.message):
+            async for event in genie.reply(user.id, pass_.credentials, body.message, weather):
                 yield event
         finally:
             busy.discard(user.id)

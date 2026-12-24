@@ -1,7 +1,7 @@
 """Tests the suggestions for the time of day and the weather."""
 import pytest
 
-from app import moment
+from app import genie, moment
 
 
 @pytest.mark.parametrize("hour, meal", [(2, "late night"), (8, "breakfast"), (13, "lunch"), (17, "evening snack"), (21, "dinner")])
@@ -32,3 +32,12 @@ def test_works_without_weather(login_as, monkeypatch):
     monkeypatch.setattr(moment, "weather_in", lambda city: None)
     reply = login_as().get("/api/suggestions").json()
     assert reply["dishes"] and "°C" not in reply["now"]
+
+
+def test_weather_can_come_from_the_page(login_as, monkeypatch):
+    monkeypatch.setattr(moment, "weather_in", lambda city: None)  # our server is refused
+    user = login_as(city="Mumbai")
+    reply = user.get("/api/suggestions", params={"temperature": 36, "raining": False}).json()
+    assert "36°C" in reply["now"] and all(d["spice_level"] <= 2 for d in reply["dishes"])
+    assert user.get("/api/suggestions", params={"temperature": 900}).status_code == 422
+    assert "36°C" in genie.load(user.user_id, {"temperature": 36, "raining": False})[0]

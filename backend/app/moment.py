@@ -1,6 +1,8 @@
 """Suggestions that fit the time of day and the weather. No AI is used here, only rules.
 
-Weather data: Open-Meteo.com (free, no key). If it does not answer, we use only the time.
+Weather data: Open-Meteo.com (free, no key). The web page asks for it and sends it to us, because
+the service often refuses our free server, which shares its address with many other apps.
+Without the page (for example in the evals) we ask ourselves. If nobody answers, we use only the time.
 """
 import time
 from datetime import datetime, timedelta, timezone
@@ -55,11 +57,11 @@ def weather_in(city):
     return answer
 
 
-def right_now(city):
+def right_now(city, weather=None):
     """One line that a person or the AI can read."""
     now = datetime.now(INDIA)
     line = f"{now:%A}, {now:%I:%M %p}".replace(", 0", ", ") + f" in {city}, {meal_at(now.hour)[1]} time"
-    weather = weather_in(city)
+    weather = weather or weather_in(city)
     if weather:
         line += f", {weather['temperature']}°C" + (" and raining" if weather["raining"] else "")
     return line
@@ -76,10 +78,10 @@ def fits_weather(dish, weather):
     return True
 
 
-def suggest(session, user):
+def suggest(session, user, weather=None):
     """Up to 3 different dishes that are open, safe, inside the budget, and fit this moment."""
     wanted = meal_at(datetime.now(INDIA).hour)[2]
-    weather = weather_in(user.city)
+    weather = weather or weather_in(user.city)
     rows = session.execute(
         select(Dish, Restaurant).join(Restaurant, Dish.restaurant_id == Restaurant.id)
         .where(Restaurant.city == user.city)
@@ -101,4 +103,4 @@ def suggest(session, user):
         chosen.setdefault(kind, {**show_dish(user, dish, restaurant), "restaurant": restaurant.name})
         if len(chosen) == 3:
             break
-    return {"now": right_now(user.city), "weather_known": bool(weather), "dishes": list(chosen.values())}
+    return {"now": right_now(user.city, weather), "weather_known": bool(weather), "dishes": list(chosen.values())}

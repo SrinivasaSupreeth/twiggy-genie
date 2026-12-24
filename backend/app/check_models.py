@@ -3,13 +3,12 @@
 Run from the backend folder:  python -m app.check_models
 """
 import asyncio
-import os
 import time
 
 from openai import AsyncOpenAI
 
 from . import database  # noqa: F401  (reads the .env file)
-from .genie import LLM_URL, THINKING
+from .genie import API_KEY, LLM_URL, THINKING
 
 MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash",
           "gemini-helium", "gemini-4-hydrogen"]
@@ -19,7 +18,7 @@ SEARCH = {"type": "function", "function": {
 
 
 async def main():
-    llm = AsyncOpenAI(api_key=os.getenv("LLM_API_KEY"), base_url=LLM_URL, max_retries=0, timeout=30)
+    llm = AsyncOpenAI(api_key=API_KEY, base_url=LLM_URL, max_retries=0, timeout=30)
     for model in MODELS:
         started = time.monotonic()
         try:

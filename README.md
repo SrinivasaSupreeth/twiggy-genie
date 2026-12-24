@@ -71,7 +71,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000. The API pages are at `/docs`.
 
 ```bash
-python -m pytest -q             # 86 tests, from the backend folder; no Gemini key needed
+python -m pytest -q             # 87 tests, from the backend folder; no Gemini key needed
 ```
 
 ## Feature status

@@ -350,7 +350,7 @@ async function send(text, spoken = false) {
   let bubble = null, written = "", card = null, orderId = null, took = "";
 
   try {
-    await readEvents(await api("/api/chat", "POST", { message: text }), (event) => {
+    await readEvents(await api("/api/chat", "POST", { message: text, weather: weathers[me.city] }), (event) => {
       if (event.type === "text") {
         if (!bubble) { bubble = add(el("div", "msg genie")); written = ""; }
         written += event.text;
@@ -369,7 +369,7 @@ async function send(text, spoken = false) {
           }
         }
       } else if (event.type === "error") add(el("div", "msg error", event.text));
-      else if (event.type === "done") took = `Answered in ${event.usage.seconds} seconds`;
+      else if (event.type === "done" && event.usage.model) took = `Answered in ${event.usage.seconds} seconds`;
       if (thinking.isConnected) $("messages").append(thinking); // keep it at the bottom
       scrollDown();
     });
@@ -395,11 +395,23 @@ function hello() {
   showMoment();
 }
 
+const weathers = {}; // city -> answer, so we ask only once for each city
+
+/** Asked from here and not from our server, because the free service limits each address. */
+async function getWeather() {
+  if (weathers[me.city]) return weathers[me.city];
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${me.lat}&longitude=${me.lng}&current=temperature_2m,precipitation`;
+    const { current } = await (await fetch(url, { signal: AbortSignal.timeout(3000) })).json();
+    return weathers[me.city] = { temperature: Math.round(current.temperature_2m), raining: current.precipitation > 0 };
+  } catch { return null; } // the server then uses only the time
+}
+
 /** Dishes for this time and weather, chosen by the server. A click sends a normal message. */
 async function showMoment() {
   const box = add(el("div", "msg genie"));
   try {
-    const { now, weather_known, dishes } = await (await api("/api/suggestions")).json();
+    const { now, weather_known, dishes } = await (await api(`/api/suggestions?${new URLSearchParams(await getWeather() || {})}`)).json();
     if (!dishes.length || !box.isConnected) return box.remove();
     box.append(el("p", "", `${now}. These would fit well:`));
     const list = el("div", "picks");

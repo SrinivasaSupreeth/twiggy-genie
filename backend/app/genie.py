@@ -23,6 +23,8 @@ from .moment import right_now
 MODELS = os.getenv(
     "LLM_MODEL", "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash"
 ).split(",")  # if one is busy or over its free limit, the next one is tried
+# A space or new line copied together with the key breaks every request, so remove it
+API_KEY = os.getenv("LLM_API_KEY", "").strip().strip("\"'") or "missing"
 LLM_URL = os.getenv("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
 MCP_URL = os.getenv("MCP_URL", f"http://127.0.0.1:{os.getenv('PORT', '8000')}/mcp")
 THINKING = os.getenv("LLM_THINKING", "low")  # more thinking is slower
@@ -123,13 +125,13 @@ def missing_name(arguments, result, text):
 
 # ---------- Loading and saving ----------
 
-def load(user_id):
+def load(user_id, weather=None):
     """The instructions for the LLM with this user's facts, and their chat so far."""
     with SessionLocal() as session:
         user = session.get(User, user_id)
         profile = [
             f"Diet: {user.diet}", f"Allergies: {', '.join(user.allergens) or 'none'}",
-            f"Now: {right_now(user.city)}", f"City: {user.city}", f"Usual budget: {f'₹{user.budget}' if user.budget else 'not set'}",
+            f"Now: {right_now(user.city, weather)}", f"City: {user.city}", f"Usual budget: {f'₹{user.budget}' if user.budget else 'not set'}",
         ]
         orders = session.execute(
             select(Order, Restaurant.name).join(Restaurant, Order.restaurant_id == Restaurant.id)
@@ -226,7 +228,8 @@ async def open_stream(llm, system, messages, tools, deadline):
             return model, first, stream
         except (APIStatusError, APIConnectionError, TimeoutError, StopAsyncIteration) as error:
             resting[model] = time.monotonic() + REST_TIME
-            why = f"{getattr(error, 'status_code', type(error).__name__)} {str(error)[:200]}"
+            # only the type of the inner error: its text can contain the secret key
+            why = f"{getattr(error, 'status_code', type(error).__name__)} {str(error)[:200]} {type(error.__cause__).__name__}"
             print(f"LLM {model} failed after {time.monotonic() - started:.1f}s: {why}")
     raise LLMBusy
 
@@ -274,9 +277,9 @@ async def ask_llm(llm, system, messages, tools, usage, deadline):
 
 # ---------- One reply ----------
 
-async def reply(user_id, token, text):
+async def reply(user_id, token, text, weather=None):
     """Handle one user message. Yields small events that the web page shows live."""
-    system, messages, waiting = await run_in_threadpool(load, user_id)
+    system, messages, waiting = await run_in_threadpool(load, user_id, weather)
     # A preview can be confirmed only by the very next message, and only if it is a clear yes.
     allowed_id = waiting if waiting and is_yes(text) else None
     waiting = None
@@ -286,7 +289,7 @@ async def reply(user_id, token, text):
     started = time.monotonic()
 
     # no automatic retries: trying the next model is faster than waiting for a busy one
-    llm = AsyncOpenAI(api_key=os.getenv("LLM_API_KEY") or "missing", base_url=LLM_URL, max_retries=0, timeout=20)
+    llm = AsyncOpenAI(api_key=API_KEY, base_url=LLM_URL, max_retries=0, timeout=20)
     web = httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=60, trust_env=False)
     try:
         async with llm, web, Client(streamable_http_client(MCP_URL, http_client=web)) as mcp:
@@ -344,7 +347,7 @@ async def reply(user_id, token, text):
         # the MCP client wraps errors in a group, so look inside it too
         inside = error.subgroup(LLMBusy) if isinstance(error, ExceptionGroup) else None
         if inside or isinstance(error, LLMBusy):
-            yield {"type": "error", "text": "Genie's AI model is busy right now. Please try again in a minute."}
+            yield {"type": "error", "text": "Genie cannot reach its AI model right now. Please try again in a minute."}
         else:
             print(f"Genie error: {error!r}")
             yield {"type": "error", "text": "Something went wrong. Please try again."}
