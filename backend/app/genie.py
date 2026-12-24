@@ -60,7 +60,8 @@ HOW TO WORK
    then set the old one to 0.
 7. If a tool refuses, say why in simple words and offer a real alternative. If your second search
    relaxed a filter, tell the user which one.
-8. If a search finds nothing, give the reason from its "note". Never guess a reason. Blame diet or
+8. If the restaurant or dish they named does not exist, say so first. Never swap it silently.
+   If a search finds nothing, give the reason from its "note". Never guess a reason. Blame diet or
    allergies only when hidden_for_safety lists them: those dishes exist but are unsafe for this user.
 
 9. If they ask for several dishes and only some exist, offer the ones that exist and the closest
@@ -108,6 +109,16 @@ def is_yes(text):
     if "?" in clean or not words or len(words) > 8 or NOT_YES & set(words):
         return False
     return words[0] in YES or any(p in clean for p in YES_PHRASES)
+
+
+def missing_name(arguments, result, text):
+    """The name the user typed that does not exist in this city, or None.
+
+    Without this, the AI once found no "Spice House 7" and quietly used "Spice Kitchen 79".
+    """
+    query = arguments.get("query", "").strip()
+    not_found = (result.get("note") or "").startswith("No dish or restaurant called")
+    return query if query and not_found and query.lower() in text.lower() else None
 
 
 # ---------- Loading and saving ----------
@@ -270,6 +281,7 @@ async def reply(user_id, token, text):
     allowed_id = waiting if waiting and is_yes(text) else None
     waiting = None
     messages.append({"role": "user", "content": text})
+    missing = None  # a name in this message that does not exist here
     usage = {"model": "", "llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0}
     started = time.monotonic()
 
@@ -303,6 +315,9 @@ async def reply(user_id, token, text):
                     if name == "place_order" and not allowed_id:
                         worked, data = False, ("Not allowed: the user has not said a clear yes to the latest preview. "
                                                "Call preview_order, show it, and ask.")
+                    elif name == "add_to_cart" and missing:
+                        worked, data = False, (f"Not added. '{missing}' does not exist here. First tell the user that, "
+                                               "offer up to 3 real alternatives, and let them choose.")
                     else:
                         if name == "place_order":
                             arguments = {"confirmation_id": allowed_id}  # the code picks the id, not the LLM
@@ -310,6 +325,8 @@ async def reply(user_id, token, text):
                         answer = await mcp.call_tool(name, arguments)
                         worked = not answer.is_error
                         data = answer.structured_content if worked else answer.content[0].text
+                    if worked and name == "search_restaurants":
+                        missing = missing or missing_name(arguments, data, text)
                     if worked and name in ("preview_order", "place_order"):
                         waiting = data["confirmation_id"]  # None after an order is placed
                     elif worked and name in ("add_to_cart", "update_cart_item"):

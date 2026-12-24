@@ -6,9 +6,10 @@ to the preview, and then checks the result against the dataset with plain code. 
 Start the app first. Then, from the project folder:
     python evals/run_evals.py                   27 sample requests + 2 of my own
     python evals/run_evals.py --all             all 40 + 2
-    python evals/run_evals.py --ids 5 A1        only these
+    python evals/run_evals.py --ids 5 A1        only these; shown here, not added to the report
     python evals/run_evals.py --url https://...  test the live site
 It saves after every request. If it stops, run it again and it continues. --fresh starts over.
+At the end it writes RESULTS.md and copies the main table into the README.
 """
 import argparse
 import json
@@ -24,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 DATA = HERE.parent / "data" / "twiggy_genie_v1"
 SAVED = HERE / "results.json"
 REPORT = HERE / "RESULTS.md"
+README = HERE.parent / "README.md"
 
 RESTAURANTS = {r["id"]: r for r in json.loads((DATA / "restaurants.json").read_text(encoding="utf-8"))}
 DISHES = {d["id"]: d for d in json.loads((DATA / "dishes.json").read_text(encoding="utf-8"))}
@@ -266,7 +268,17 @@ def report(results, asked):
     lines += ["", "**Should:** `ask` = ask one question. `explain` = say why it is not possible. `order` = finish the order.",
               "Every message is saved in `results.json`."]
     REPORT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    copy_to_readme("\n".join(lines[2:11]))
     print("\n" + "\n".join(lines[4:12]) + f"\n\nFull report: {REPORT}")
+
+
+def copy_to_readme(table):
+    """The README always shows the numbers of the last full run, never numbers typed by hand."""
+    start, end = "<!-- evals:start -->", "<!-- evals:end -->"
+    text = README.read_text(encoding="utf-8") if README.exists() else ""
+    if start in text and end in text:
+        before, after = text.split(start)[0], text.split(end)[1]
+        README.write_text(f"{before}{start}\n{table}\n{end}{after}", encoding="utf-8")
 
 
 def main():
@@ -292,10 +304,15 @@ def main():
         if result is None:
             continue
         print("   pass" if result["success"] else f"   FAIL: {'; '.join(result['violations'] + result['failed'])}")
+        if options.ids:  # a quick check must not mix with the results of a full run
+            print("  ", " | ".join(t["genie"].replace("\n", " ") for t in result["turns"]))
+            continue
         saved[str(request["id"])] = result
         SAVED.write_text(json.dumps(list(saved.values()), ensure_ascii=False, indent=1), encoding="utf-8")
         time.sleep(options.pause)
 
+    if options.ids:
+        return
     order = [str(r["id"]) for r in samples + MY_REQUESTS]
     results = [saved[i] for i in order if i in saved]
     if results:

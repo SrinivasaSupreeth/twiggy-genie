@@ -1,5 +1,6 @@
 """Tests the rules around the AI, using a pretend AI. No API key is needed."""
 import asyncio
+import json
 import time
 from types import SimpleNamespace as Fake
 
@@ -21,7 +22,7 @@ def test_not_a_yes(text):
     assert not genie.is_yes(text)
 
 
-def talk(monkeypatch, user_id, text, tool_calls):
+def talk(monkeypatch, user_id, text, tool_calls, asked_for={}, found={}):
     """Send one message. The pretend AI asks for these tools one by one, whatever the user said.
 
     Returns the tools that really reached the MCP server.
@@ -29,7 +30,7 @@ def talk(monkeypatch, user_id, text, tool_calls):
     reached, plan = [], list(tool_calls)
 
     async def pretend_ai(llm, system, messages, tools, usage, deadline):
-        call = {"id": str(len(messages)), "type": "function", "function": {"name": plan[0], "arguments": "{}"}} if plan else None
+        call = {"id": str(len(messages)), "type": "function", "function": {"name": plan[0], "arguments": json.dumps(asked_for)}} if plan else None
         yield "message", {"role": "assistant", "content": "" if plan else "Done", **({"tool_calls": [call]} if plan else {})}
         plan[:1] = []
 
@@ -40,7 +41,7 @@ def talk(monkeypatch, user_id, text, tool_calls):
         async def list_tools(self): return Fake(tools=[])
         async def call_tool(self, name, arguments):
             reached.append((name, arguments))
-            result = {"confirmation_id": "real-id" if name == "preview_order" else None}
+            result = {"confirmation_id": "real-id" if name == "preview_order" else None, **found}
             return Fake(is_error=False, structured_content=result)
 
     monkeypatch.setattr(genie, "ask_llm", pretend_ai)
@@ -131,3 +132,21 @@ def test_genie_is_told_the_chosen_language(login_as):
     assert "Always reply in Telugu" in genie.load(user.user_id)[0]
     # Telugu is not offered in Pune, so it goes back to English
     assert user.put("/api/me", json={**me, "language": "Telugu", "city": "Pune"}).json()["language"] == "English"
+
+
+def test_a_missing_restaurant_is_never_swapped_silently(monkeypatch, login_as):
+    user_id = login_as().user_id
+    nothing = {"restaurants": [], "note": "No dish or restaurant called 'Spice House 7' in Bengaluru."}
+    # the AI searches for the name, finds nothing, and tries to add something else
+    reached = talk(monkeypatch, user_id, "order from spice house 7", ["search_restaurants", "add_to_cart"],
+                   asked_for={"query": "Spice House 7"}, found=nothing)
+    assert [name for name, _ in reached] == ["search_restaurants"]
+    # after Genie explained it, the user may choose something
+    reached = talk(monkeypatch, user_id, "the first one, please", ["add_to_cart"])
+    assert [name for name, _ in reached] == ["add_to_cart"]
+
+
+def test_a_search_word_the_user_did_not_type_blocks_nothing():
+    nothing = {"note": "No dish or restaurant called 'curry leaf rice' in Pune."}
+    assert genie.missing_name({"query": "curry leaf rice"}, nothing, "something with rice") is None
+    assert genie.missing_name({"cuisine": "Desserts"}, {"note": "There are no Desserts restaurants"}, "desserts") is None
