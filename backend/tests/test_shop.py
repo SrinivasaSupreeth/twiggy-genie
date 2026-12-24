@@ -153,3 +153,12 @@ def test_simulator_and_cancel(login_as):
     assert user.post(fresh + "/cancel").json()["status"] == "CANCELLED"
     assert user.get(fresh).json()["status"] == "CANCELLED"
     assert "Too late" in user.post(order_with_age(100) + "/cancel").json()["detail"]
+
+
+def test_empty_search_gives_the_true_reason(login_as):
+    user = login_as(allergens=["gluten"], city="Hyderabad")
+    note = lambda **filters: user.get("/api/restaurants", params=filters).json()["note"]
+    assert "no Desserts restaurants in Hyderabad" in note(cuisine="Desserts")
+    assert "'ice cream' in Hyderabad" in note(query="ice cream")
+    assert "not with these filters" in note(max_price=1)
+    assert note() is None

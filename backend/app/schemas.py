@@ -37,6 +37,7 @@ class SearchOut(BaseModel):
     restaurants: list[RestaurantWithDishes]
     closed_restaurants: list[str]
     hidden_for_safety: dict[str, int]
+    note: str | None  # why nothing was found
 
 
 class MenuOut(RestaurantOut):

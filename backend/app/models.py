@@ -3,12 +3,12 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
-    CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, func,
+    CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, func, text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base
+from .database import Base, engine
 
 
 def new_id() -> str:
@@ -67,6 +67,7 @@ class User(Base):
     lat: Mapped[float]
     lng: Mapped[float]
     budget: Mapped[int | None]
+    language: Mapped[str] = mapped_column(server_default="English")  # the language Genie answers in
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -139,3 +140,29 @@ class OrderItem(Base):
     dish_name: Mapped[str]  # copied, so old orders stay correct if the menu changes
     unit_price: Mapped[int]
     quantity: Mapped[int]
+
+
+# ---------- Genie's chat ----------
+
+class Chat(Base):
+    """One conversation per user, so Genie remembers what was said."""
+    __tablename__ = "chats"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    messages: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+    # The preview shown in the last reply. Only the next "yes" can use it.
+    waiting_for_yes: Mapped[str | None] = mapped_column(default=None)
+
+
+# ---------- Getting the database ready ----------
+
+def create_tables():
+    """Make missing tables. create_all never changes an old table, so new columns are added here."""
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text(
+            "ALTER TABLE confirmations ADD COLUMN IF NOT EXISTS asked_twice BOOLEAN NOT NULL DEFAULT false"))
+        connection.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS language VARCHAR NOT NULL DEFAULT 'English'"))

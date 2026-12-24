@@ -3,10 +3,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
+from app import moment
 from app.auth import user_id_from_token
 from app.database import SessionLocal
 from app.main import app
-from app.models import Cart, Confirmation, Order, User
+from app.models import Cart, Confirmation, Order, User, create_tables
+
+create_tables()  # so the tests also work before the app was ever started
 
 
 @pytest.fixture
@@ -28,3 +31,11 @@ def login_as():
         for table in (Order, Confirmation, Cart):
             session.execute(delete(table).where(table.user_id.in_(ids)))
         session.execute(delete(User).where(User.id.in_(ids)))
+
+
+@pytest.fixture(autouse=True)
+def weather(monkeypatch):
+    """Tests never call the real weather service. Change this dict to pretend."""
+    now = {"temperature": 26, "raining": False}
+    monkeypatch.setattr(moment, "weather_in", lambda city: now)
+    return now

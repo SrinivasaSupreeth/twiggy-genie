@@ -5,11 +5,11 @@ Run from the backend folder:  python -m app.seed
 import json
 from pathlib import Path
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from .database import Base, SessionLocal, engine
-from .models import Dish, Restaurant
+from .database import SessionLocal
+from .models import Dish, Restaurant, create_tables
 
 DATA = Path(__file__).resolve().parents[2] / "data" / "twiggy_genie_v1"
 
@@ -24,13 +24,8 @@ def load(session, model, filename):
 
 
 def main():
-    Base.metadata.create_all(engine)
+    create_tables()
     with SessionLocal.begin() as session:  # all or nothing
-        # create_all makes missing tables, but it does not add a new column to an old table
-        session.execute(text(
-            "ALTER TABLE confirmations "
-            "ADD COLUMN IF NOT EXISTS asked_twice BOOLEAN NOT NULL DEFAULT false"
-        ))
         load(session, Restaurant, "restaurants.json")
         load(session, Dish, "dishes.json")
     with SessionLocal() as session:

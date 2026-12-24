@@ -8,9 +8,12 @@ uvicorn[standard]>=0.30,<1
 pydantic[email]>=2.7,<3
 # MCP server
 mcp>=2.4,<3
+# Genie (any LLM with an OpenAI-style API, Gemini by default)
+openai>=2,<4
 # Login
 pyjwt>=2.9,<3
 argon2-cffi>=23.1
+# Weather (also used by the tests)
+httpx>=0.27,<1
 # Tests
 pytest>=8
-httpx>=0.27,<1

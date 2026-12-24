@@ -1,7 +1,7 @@
 """Checks and cleans the user's profile before it is saved."""
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Middle point of each city's restaurants. Used as the user's location for delivery time.
 CITIES = {
@@ -12,6 +12,22 @@ CITIES = {
     "Pune": (18.5116, 73.8745),
     "Chennai": (13.0689, 80.2747),
 }
+
+# Genie can answer in these languages everywhere, plus the local language of each city.
+COMMON_LANGUAGES = ["English", "Hindi", "Hinglish"]
+LOCAL_LANGUAGE = {
+    "Bengaluru": "Kannada",
+    "Mumbai": "Marathi",
+    "Delhi": "Punjabi",
+    "Hyderabad": "Telugu",
+    "Pune": "Marathi",
+    "Chennai": "Tamil",
+}
+
+
+def languages_in(city):
+    return [*COMMON_LANGUAGES, LOCAL_LANGUAGE[city]]
+
 
 # The only allergens the dataset labels. We cannot check any others.
 KNOWN_ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
@@ -50,6 +66,7 @@ class Profile(BaseModel):
     city: str
     address: str | None = Field(default=None, max_length=300)
     budget: int | None = Field(default=None, gt=0)
+    language: str = "English"
 
     @field_validator("allergens")
     @classmethod
@@ -65,6 +82,13 @@ class Profile(BaseModel):
             raise ValueError("City must be one of: " + ", ".join(CITIES))
         return name
 
+    @model_validator(mode="after")
+    def check_language(self):
+        """A Telugu speaker who moves the city to Pune goes back to English."""
+        if self.language not in languages_in(self.city):
+            self.language = "English"
+        return self
+
     def as_columns(self):
         """The values to save in the users table."""
         lat, lng = CITIES[self.city]
@@ -76,4 +100,5 @@ class Profile(BaseModel):
             "lat": lat,
             "lng": lng,
             "budget": self.budget,
+            "language": self.language,
         }

@@ -79,6 +79,7 @@ def search_restaurants(
         .where(Restaurant.city == user.city)
     ).all()
 
+    everything = rows
     if query:
         # Dish names first, because restaurant names mislead: "Dosa Junction 7" sells desserts.
         by_dish = [(d, r) for d, r in rows if has_words(query, d.name)]
@@ -119,7 +120,22 @@ def search_restaurants(
         "restaurants": results[:8],
         "closed_restaurants": sorted(closed),
         "hidden_for_safety": hidden,  # for example {"Contains peanut": 4}
+        "note": None if found else why_empty(user.city, query, cuisine, everything, rows, closed, hidden),
     }
+
+
+def why_empty(city, query, cuisine, everything, matches, closed, hidden):
+    """The true reason why a search found nothing, so the AI does not have to guess one."""
+    cuisines = sorted({r.cuisine for _, r in everything})
+    if hidden:
+        return "Matching dishes exist, but none is safe for this user. See hidden_for_safety."
+    if closed:
+        return "The only matching restaurants are closed now."
+    if cuisine and not any(cuisine.lower() in c.lower() for c in cuisines):
+        return f"There are no {cuisine} restaurants in {city}. {city} has: {', '.join(cuisines)}."
+    if query and not matches:
+        return f"No dish or restaurant called '{query}' in {city}. {city} has: {', '.join(cuisines)}."
+    return "Matching food exists in this city, but not with these filters (price, time, rating, spice, veg or cuisine)."
 
 
 def get_menu(session, user, restaurant_id):

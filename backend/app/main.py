@@ -1,25 +1,33 @@
 """The Twiggy API. Run from the backend folder:  uvicorn app.main:app --reload"""
+import asyncio
+import json
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.security import HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from starlette.routing import Route
 
-from . import shop
+from . import genie, moment, shop
 from .auth import current_user, get_session, hash_password, make_token, password_matches
+from .database import SessionLocal
 from .mcp_server import mcp, mcp_app
-from .models import User
-from .profile import Profile
+from .models import Chat, User, create_tables
+from .profile import Profile, languages_in
 
 
 @asynccontextmanager
 async def lifespan(app):
-    """Start the MCP server together with the website."""
+    """Before the first visitor: make any missing tables and columns, then start the MCP server."""
+    await run_in_threadpool(create_tables)
     async with mcp.session_manager.run():
         yield
 
@@ -48,6 +56,7 @@ def show(user):
     return {
         "id": user.id, "email": user.email, "diet": user.diet, "allergens": user.allergens,
         "city": user.city, "address": user.address, "budget": user.budget,
+        "language": user.language, "languages": languages_in(user.city),
     }
 
 
@@ -140,6 +149,12 @@ def search(
     )
 
 
+@app.get("/api/suggestions")
+def suggestions(user=Depends(current_user), session=Depends(get_session)):
+    """Dishes for this time of day and this weather."""
+    return moment.suggest(session, user)
+
+
 @app.get("/api/restaurants/{restaurant_id}/menu")
 def menu(restaurant_id: str, user=Depends(current_user), session=Depends(get_session)):
     return shop.get_menu(session, user, restaurant_id)
@@ -180,3 +195,84 @@ def track(order_id: str, user=Depends(current_user), session=Depends(get_session
 @app.post("/api/orders/{order_id}/cancel")
 def cancel(order_id: str, user=Depends(current_user), session=Depends(get_session)):
     return shop.cancel_order(session, user, order_id)
+
+
+# ---------- Genie chat ----------
+
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+
+
+busy = set()  # users whose reply is still being written
+
+
+def as_stream(events):
+    """Send each event to the web page as soon as it is ready (Server-Sent Events)."""
+    async def lines():
+        async for event in events:
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+    return StreamingResponse(
+        lines(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/chat")
+async def chat(body: ChatIn, user=Depends(current_user), pass_=Depends(HTTPBearer())):
+    if user.id in busy:
+        raise HTTPException(409, "Genie is still answering your last message")
+    busy.add(user.id)
+
+    async def events():
+        try:
+            async for event in genie.reply(user.id, pass_.credentials, body.message):
+                yield event
+        finally:
+            busy.discard(user.id)
+    return as_stream(events())
+
+
+@app.get("/api/chat")
+def chat_history(user=Depends(current_user)):
+    return genie.history(user.id)
+
+
+@app.delete("/api/chat")
+def new_chat(user=Depends(current_user), session=Depends(get_session)):
+    old = session.get(Chat, user.id)
+    if old:
+        session.delete(old)
+        session.commit()
+    return {"ok": True}
+
+
+@app.get("/api/orders/{order_id}/live")
+async def live_order(order_id: str, user=Depends(current_user)):
+    """Push each new status to the page until the order is finished."""
+    def check():
+        with SessionLocal() as session:
+            return shop.track_order(session, user, order_id)
+
+    order = await run_in_threadpool(check)  # a wrong id is refused before the stream starts
+
+    async def events():
+        last = order
+        yield last
+        while last["status"] not in ("DELIVERED", "CANCELLED"):
+            await asyncio.sleep(5)
+            now = await run_in_threadpool(check)
+            if now["status"] != last["status"]:
+                yield now
+            last = now
+    return as_stream(events())
+
+
+# ---------- The web page ----------
+
+STATIC = Path(__file__).resolve().parents[1] / "static"
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(STATIC / "index.html")
