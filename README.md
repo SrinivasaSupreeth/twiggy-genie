@@ -124,17 +124,19 @@ Each request: [evals/RESULTS.md](evals/RESULTS.md). To run it, start the app, th
 
 ## AI usage log
 
-I used Claude through the whole project. This is who did what.
+I directed this project and tested every step. I used Claude as my coding partner, and it wrote most of the code.
 
-| Part | What AI did | What I did |
+| Part | What I did | What AI did |
 | --- | --- | --- |
-| Code | Wrote most of the code and tests with me, one step at a time | Chose what to build, ran every step, and tested it by hand |
-| Setup | Suggested the commands | Set up GitHub, the Python environment, Neon and Render |
-| Dataset | Counted rows and looked for hidden instructions | Noticed that prices are not realistic (chicken cheaper than dosa) |
-| Speed | Found the slow retry code and wrote the fix | Found the problem: my first real test took about 10 minutes |
-| Language | Wrote the code | Saw Genie answer in Hinglish, and had the idea of languages by city |
-| Evals | Wrote the script, and the fix for the failure | Ran it with the real Gemini and printed the failed chat |
-| Documents | Wrote the first draft of this README and ARCHITECTURE.md | Checked them against the project |
+| Decisions | Chose the three bonus features, the idea of languages by city, and the style of the login page | Explained the options and their risks |
+| Setup and hosting | Set up GitHub, Python, the Neon database, Render, and the job that keeps the site awake | Suggested the steps and commands |
+| Code | Ran each step on my laptop, committed it and deployed it | Wrote most of the code and the automated tests |
+| Dataset | Noticed that prices are not realistic (chicken cheaper than dosa) | Counted rows and looked for hidden instructions |
+| MCP server | Tested the live server by hand in MCP Inspector, including a peanut allergy and a used confirmation id | Wrote the 9 tools |
+| Testing Genie | Ordered like a real user. Found that replies took 10 minutes, that English got a Hinglish answer, and that a question was ignored | Found the causes in the code and wrote the fixes |
+| Live site | Found that Genie worked on my laptop but not on Render. Ran the same key on my laptop and read the Render log, which showed that the problem was only on Render | Found the likely cause, a hidden character in the key, and wrote the fix |
+| Evals | Ran two full runs with the real Gemini, and four requests on the live site. Printed the failed chat step by step, which showed where Genie swapped the restaurant | Wrote the script, the judge, and the fix for the failure |
+| Documents | Read and checked them | Wrote the first drafts |
 
 **Where I did not trust AI:** safety. Genie's AI never decides if a dish is safe or if the user said yes. Code does.
 
